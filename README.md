@@ -41,4 +41,4 @@ This repository contains a streamlined gateway implementation, seven unit tests,
 
 ## License
 
-No license has been selected.
+[MIT License](LICENSE) — Copyright (c) 2026 Saleh Aldwais.
