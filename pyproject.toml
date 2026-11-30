@@ -6,4 +6,5 @@ build-backend = "setuptools.build_meta"
 name = "agentboss"
 version = "0.2.0"
 requires-python = ">=3.10"
+license = {file = "LICENSE"}
 description = "Experimental AI agent supervision gateway"
