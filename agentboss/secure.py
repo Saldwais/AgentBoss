@@ -63,8 +63,9 @@ class Gateway:
         self.completed=set()
         self.pending={}
         self.events=[]
-    def record(self,tool,status,reason,severity="info",args=None,result=None):
+    def record(self,tool,status,reason,severity="info",args=None,result=None,*,level=None):
         e={"time":datetime.now(timezone.utc).isoformat(),"tool":tool if tool in self.policies else "[unregistered]","status":status,"reason":reason,"severity":severity,"arguments":redact(args),"result":redact(result)}
+        if level is not None: e["level"]=level
         self.audit.append(e)
         self.events.append(e)
     def deny(self,t,r,s,a):

@@ -19,12 +19,13 @@ def destination(args):
     return out
 
 class TracedGateway:
-    def __init__(self,gateway,emit):
+    def __init__(self,gateway,emit,*,include_destination=True):
         self.gateway=gateway
         self.emit=emit
+        self.include_destination=include_destination
     def execute(self,tool,**args):
         start=time.monotonic()
-        event={"time":datetime.now(timezone.utc).isoformat(),"tool":tool if tool in self.gateway.policies else "[unregistered]","destination":destination(args)}
+        event={"time":datetime.now(timezone.utc).isoformat(),"tool":tool if tool in self.gateway.policies else "[unregistered]","destination":destination(args) if self.include_destination else {}}
         self.emit({**event,"event":"requested"})
         try: result=self.gateway.execute(tool,**args)
         except ApprovalRequired:
