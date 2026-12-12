@@ -102,8 +102,6 @@ class GPTAdapter:
                     "additionalProperties": False,
                 },
             })
-        if not self._tools:
-            raise ValueError("At least one model tool is required")
         self._respond = respond
         self._model = model
         self._remaining = max_requests
@@ -188,8 +186,8 @@ class GPTAdapter:
                         "Request only advertised functions. The host decides whether they can run. "
                         "Never claim a side effect without a successful function result."
                     ),
-                    tools=copy.deepcopy(self._schemas),
-                    parallel_tool_calls=False,
+                    **({"tools": copy.deepcopy(self._schemas), "parallel_tool_calls": False}
+                       if self._schemas else {}),
                     store=False,
                     include=["reasoning.encrypted_content"],
                     max_output_tokens=2048,
