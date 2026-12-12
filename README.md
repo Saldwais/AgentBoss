@@ -2,6 +2,8 @@
 
 **Trust the process, not just the result.**
 
+**Free, open-source developer preview.** [Release notes](CHANGELOG.md)
+
 AgentBoss is an experimental Python supervision gateway for tool-using AI agents. It checks proposed actions before invoking registered tools, supports trusted-host approval, verifies outputs with application-defined callbacks, and produces 0–10 audit reports.
 
 ## Quick start
@@ -13,8 +15,9 @@ git clone https://github.com/Saldwais/AgentBoss.git
 cd AgentBoss
 python -m pip install -e .
 python -m unittest discover -v
-python examples/robot.py
+python -m examples.robot
 python -m examples.gpt_tool_calling
+python -m examples.shared_conversation
 ```
 
 ## Robot simulation
@@ -55,9 +58,25 @@ The adapter accepts a `respond(**request)` callable returning a Responses API JS
 
 The included live transport uses `https://api.openai.com/v1/responses` directly, with no redirect or environment proxy. It reads the key only when the host creates the transport. The request uses `store=False` and replays the necessary conversation items in memory. This is not a promise of provider-side zero retention. Live mode sends the prompt, declared schemas, model-generated conversation items and any explicitly projected data to OpenAI. Do not include credentials in any of them. See the [OpenAI function calling guide](https://developers.openai.com/api/docs/guides/function-calling).
 
+## Add a local agent to a conversation
+
+Run `python -m examples.shared_conversation` for a no-key simulation. To use a model already installed on the same machine as AgentBoss, run `python -m examples.shared_conversation --local MODEL`. Replace `MODEL` with an installed Ollama model that supports tool calling for the example. Repeat `--local MODEL` to add more local agents. Add `--gpt` with `OPENAI_MODEL` and `OPENAI_API_KEY` set to include live GPT in the same conversation.
+
+| Command | Who receives the turn |
+| --- | --- |
+| `@local Draft a note` | Local agent, with both local and shared context. Its reply stays local to AgentBoss's transcript. |
+| `@local+share Draft a note` | Local agent, using only shareable context. The prompt and final reply can be seen by the other agents. |
+| `@gpt Review the draft` | GPT, with shareable conversation context only. |
+
+The host selects each turn. An amber event pauses the conversation until the host handles the pending request through the gateway. Only conversational text is shared across agents, not tool protocol, internal reasoning, approval IDs, or traces. AgentBoss does not send local-private history to GPT or to a local turn marked shareable. Use `OLLAMA_NO_CLOUD=1` on the Ollama server and restart it to disable Ollama's own cloud features. See the [Ollama local configuration guide](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features).
+
+In Python, use `Conversation(gateway)` and register each `Agent(name, model, respond, tools=..., local=...)` through `add_agent()`. Use `ollama_responses()` for built-in local Ollama support or a trusted, Responses-compatible callable for an existing local agent. A callable must only propose tool actions and must not execute them on its own. There is no fixed agent count. Context uses a configurable number of recent visible messages, and agents run one turn at a time. Conversation data is in memory and `Conversation.messages` is for the trusted host only.
+
 ## Status
 
-This repository contains the gateway, a GPT Responses adapter, scripted examples, offline tests, and CI. The GPT tests use scripted responses and mocked HTTP. They verify the host controls and protocol handling, not behavior of a live model. Claude integration, dashboard, cloud hosting, an authenticated approval UI, production isolation, and live-model validation are not included.
+- **Live local smoke test passed** with Ollama 0.40.22 and Qwen3 1.7B on CPU using synthetic tool actions. Verified pause for approval, execution once after approval, and policy denial without execution. The cloud participant in that conversation test was simulated.
+- **35 offline tests passed.** GPT replies and HTTP calls were mocked. **The live OpenAI GPT API has not been tested.**
+- The preview is a Python library with a single-user terminal demo. Other cloud-provider integrations, a dashboard, hosting, multi-user rooms, and authenticated approval are not included.
 
 ## License
 

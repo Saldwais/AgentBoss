@@ -7,6 +7,7 @@ AgentBoss is an experimental trusted-host gateway, not a sandbox or certified sa
 - Keep the GPT adapter, transport, event observer and approval loop in trusted host code. Model-supplied text is not approval. Never advertise approval or tools that can reach gateway internals or host secrets.
 - Keep API and audit keys separate. Never put credentials in prompts, schemas, tool data, trace callbacks, or checked-in config. Review any tool result projection before enabling it. Treat model text, arguments, and projected tool data as untrusted.
 - Model-facing traces omit destinations as well as raw arguments and results. Only the trusted reviewer should inspect pending arguments. Approval state and repeated-call detection are task-local and in memory, not a durable or cross-process replay defense.
+- With mixed local/cloud agents, private transcript text is not passed to cloud providers by the conversation runner. Only register trusted transports and tools. A tool that stores private data and later returns it to a cloud or shareable turn can bypass transcript separation. The local transport uses loopback, but the host must configure Ollama itself for local-only operation.
 - Use one gateway per task. Prerequisites currently track tool names, not specific resources or freshness.
 - Argument checks and output verifiers are application-specific trusted code.
 - Verification occurs after tool execution and cannot undo side effects.
