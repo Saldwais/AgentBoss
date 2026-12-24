@@ -103,3 +103,46 @@ def openai_responses_from_env():
         raise TransportError("OpenAI Responses request failed", *failure)
 
     return respond
+
+
+def chat_completions_from_env(*, base_url="https://api.openai.com/v1", api_key_env="OPENAI_API_KEY"):
+    """Host-owned Chat Completions transport for OpenAI-compatible servers.
+
+    Reads the key from api_key_env when called. base_url may point at another
+    OpenAI-compatible provider or a local server; it must be https, or http only
+    for a loopback host. Redirects and environment proxies are not used. Failures
+    raise TransportError with a safe category, like openai_responses_from_env().
+    """
+    from urllib.parse import urlsplit
+    parts = urlsplit(base_url)
+    loopback = parts.hostname in ("127.0.0.1", "::1", "localhost")
+    if parts.scheme != "https" and not (parts.scheme == "http" and loopback):
+        raise ValueError("base_url must use https, or http on localhost")
+    if not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
+        raise ValueError("Invalid base_url")
+    key = os.environ.get(api_key_env, "").strip()
+    if not key and not loopback:
+        raise RuntimeError("Set " + api_key_env + " in the trusted host environment")
+    endpoint = base_url.rstrip("/") + "/chat/completions"
+    opener = build_opener(ProxyHandler({}), _NoRedirects())
+
+    def complete(**payload):
+        failure = None
+        try:
+            body = json.dumps(payload, allow_nan=False).encode("utf-8")
+            headers = {"Content-Type": "application/json"}
+            if key:
+                headers["Authorization"] = "Bearer " + key
+            with opener.open(Request(endpoint, data=body, method="POST", headers=headers), timeout=60) as response:
+                data = response.read(_MAX_RESPONSE_BYTES + 1)
+            if len(data) > _MAX_RESPONSE_BYTES:
+                raise ValueError("Response too large")
+            result = json.loads(data)
+            if not isinstance(result, dict):
+                raise json.JSONDecodeError("Response is not an object", "", 0)
+            return result
+        except Exception as error:
+            failure = classify_error(error)
+        raise TransportError("Chat Completions request failed", *failure)
+
+    return complete

@@ -1,5 +1,26 @@
 # Release notes
 
+## Unreleased — production readiness
+
+**Compatibility**
+
+- Without `approvers=`, `approve()` and `reject()` behave as before. With an `ApproverRegistry`, they refuse unattributed decisions unless `allow_unattributed_approval=True`.
+- Prerequisites given as tool names behave as before. `Prerequisite` adds optional resource and freshness checks.
+- Audit logs and checkpoints from earlier versions stay readable. A checkpoint that is behind the log, for example after a crash, is now accepted when the extra rows chain correctly from it; before, any mismatch failed verification.
+- The package version is `0.4.0a1`.
+
+**Additions**
+
+- `ApproverRegistry`, `Gateway.sign_decision()`, `approve_signed()`, and `reject_signed()`. Decisions are recorded with the approver name; failed authentication is audited. `resolve_approval()` on `GPTAdapter` and `Conversation` accepts `approver=` and `signature=`.
+- `approval_notifier=` on `Gateway`, with `CallbackNotifier`, `WebhookNotifier` (HTTPS JSON POST with optional HMAC signature), and `BackgroundNotifier`. Failed delivery is audited as `approval_notify_failed` and leaves the request pending.
+- `Gateway.approval_request()` and `list_approval_requests()` for trusted hosts.
+- `Policy.resource` and `Prerequisite(tool, same_resource=..., max_age=...)`.
+- Checkpoint stores: `FileCheckpointStore(directory=...)` or any object with `read()` and `write()`. Advisory file locking coordinates `Audit` writers across threads and processes on Unix. `Audit.repair()` rewrites a lagging checkpoint.
+- `agentboss.dashboard.ApprovalConsole`: local approval inbox and audit dashboard with approver sign-in, search, and JSON/CSV export. `search_audit()` and `export_audit()`.
+- `chat_completions_responses()`, `chat_completions_from_env()`, and `callable_responses()`.
+- `python -m agentboss.live_smoke --live`: opt-in live OpenAI smoke test. Not yet run against the live API.
+- Packaging metadata: readme, license expression, authors, URLs, classifiers. Built and checked locally; not published.
+
 ## Unreleased — improvements
 
 **Behavior changes**

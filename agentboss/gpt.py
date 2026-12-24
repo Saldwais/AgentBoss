@@ -239,15 +239,26 @@ class GPTAdapter:
         self._history = [{"role": "user", "content": prompt}]
         return self._run_loop()
 
-    def resolve_approval(self, *, approved):
-        """Trusted host only. Review the returned request ID using Gateway.review()."""
+    def resolve_approval(self, *, approved, approver=None, signature=None):
+        """Trusted host only. Review the returned request ID using Gateway.review().
+
+        If the gateway requires named approvers, pass approver and signature from
+        Gateway.sign_decision(); the decision is then recorded with that name.
+        """
         if self._state != "pending_approval" or type(approved) is not bool:
             raise RuntimeError("A pending request and an explicit boolean decision are required")
+        if (approver is None) != (signature is None):
+            raise ValueError("Pass both approver and signature, or neither")
         request_id, name, call_id = self._approval
         self._approval = None
         self._state = "running"
         try:
-            if approved:
+            if approver is not None:
+                if approved:
+                    result = self._gateway.approve_signed(request_id, approver, signature)
+                else:
+                    self._gateway.reject_signed(request_id, approver, signature)
+            elif approved:
                 result = self._gateway.approve(request_id)
             else:
                 self._gateway.reject(request_id)
