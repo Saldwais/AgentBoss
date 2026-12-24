@@ -29,10 +29,21 @@ class Message:
 class Conversation:
     """One in-memory conversation and gateway with serial, host-selected turns."""
 
-    def __init__(self, gateway, *, emit=None, context_messages=16):
+    def __init__(self, gateway, *, emit=None, context_messages=16, task_scope="turn"):
+        """`task_scope="turn"` (default) gives every `ask()` its own gateway task
+        scope, so completed-tool prerequisites and report events do not carry
+        across turns or agents. `task_scope="conversation"` restores the earlier
+        behavior of sharing the gateway's task state across the whole conversation.
+        """
         if type(context_messages) is not int or context_messages < 1:
             raise ValueError("context_messages must be a positive integer")
+        if task_scope not in ("turn", "conversation"):
+            raise ValueError("task_scope must be 'turn' or 'conversation'")
+        if task_scope == "turn" and not callable(getattr(gateway, "new_task", None)):
+            raise ValueError("task_scope='turn' needs a gateway with new_task(); use task_scope='conversation'")
         self._gateway = gateway
+        self._task_scope = task_scope
+        self._turns = []
         self._emit = emit
         self._context_messages = context_messages
         self._agents = {}
@@ -48,6 +59,19 @@ class Conversation:
     def messages(self):
         """Full transcript, including private turns. For the trusted host only."""
         return tuple(self._messages)
+
+    @property
+    def turn_reports(self):
+        """Trusted host only. One gateway report per started turn, in order.
+
+        With `task_scope="conversation"` this lists the shared gateway's report once per turn.
+        """
+        return tuple(turn.report() for turn in self._turns)
+
+    @property
+    def active_gateway(self):
+        """The gateway (or task scope) used by the active or most recent turn."""
+        return self._turns[-1] if self._turns else self._gateway
 
     def add_agent(self, agent):
         if not isinstance(agent, Agent) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", agent.name):
@@ -69,7 +93,9 @@ class Conversation:
             if self._emit is not None:
                 self._emit({**event, "agent": name})
 
-        adapter = GPTAdapter(self._gateway, agent.tools, agent.respond, model=agent.model, emit=emit)
+        turn_gateway = self._gateway.new_task() if self._task_scope == "turn" else self._gateway
+        self._turns.append(turn_gateway)
+        adapter = GPTAdapter(turn_gateway, agent.tools, agent.respond, model=agent.model, emit=emit)
         # A shareable local turn cannot see private history, even on the same local model.
         visible = [msg for msg in self._messages if private or not msg.private]
         context = {

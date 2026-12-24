@@ -1,0 +1,30 @@
+{
+  "id": "resp_recorded_1",
+  "object": "response",
+  "created_at": 1766500000,
+  "status": "completed",
+  "model": "recorded-model",
+  "output": [
+    {
+      "id": "rs_1",
+      "type": "reasoning",
+      "summary": [],
+      "encrypted_content": "recorded-opaque-reasoning"
+    },
+    {
+      "id": "fc_1",
+      "type": "function_call",
+      "status": "completed",
+      "call_id": "call_draft",
+      "name": "draft_note",
+      "arguments": "{\"text\":\"Demo note\"}"
+    }
+  ],
+  "parallel_tool_calls": false,
+  "store": false,
+  "usage": {
+    "input_tokens": 40,
+    "output_tokens": 20,
+    "total_tokens": 60
+  }
+}

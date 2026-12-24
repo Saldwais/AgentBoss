@@ -4,7 +4,7 @@ import json
 from urllib.request import ProxyHandler, Request, build_opener
 
 from .gpt import _invalid_constant, _unique_object
-from .openai_api import _MAX_RESPONSE_BYTES, _NoRedirects
+from .openai_api import _MAX_RESPONSE_BYTES, _NoRedirects, TransportError, classify_error
 
 
 def ollama_chat(*, port=11434):
@@ -23,9 +23,10 @@ def ollama_chat(*, port=11434):
             if len(data) > _MAX_RESPONSE_BYTES:
                 raise ValueError("Response too large")
             return json.loads(data, object_pairs_hook=_unique_object, parse_constant=_invalid_constant)
-        except Exception:
-            pass
-        raise RuntimeError("Local Ollama chat request failed")
+        except Exception as error:
+            # Keep only the category; drop the exception so response bodies cannot leak.
+            failure = classify_error(error)
+        raise TransportError("Local Ollama chat request failed", *failure)
 
     return chat
 
