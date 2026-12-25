@@ -41,6 +41,8 @@ The scripted worker first requests a move into a known obstacle. AgentBoss block
 - Local approval inbox and audit dashboard with search and JSON/CSV export
 - Adapters for OpenAI-compatible Chat Completions APIs and plain Python planners
 - An opt-in live OpenAI smoke test
+- An adapter for the Anthropic Messages API (Claude tool use)
+- An MCP server so MCP clients can send tool calls through the gateway
 
 ## Architecture
 
@@ -179,6 +181,75 @@ python -m agentboss.live_smoke --live
 
 It refuses to run without `--live` and both variables. It makes real API requests, which cost a small amount, and uses only local simulated tools. It checks that publishing pauses for approval, that approval publishes once, that publishing before drafting is blocked, and that the audit verifies. Exit codes: 0 all checks passed, 1 a check failed, 2 not run, 3 provider error. The offline tests do not need a key.
 
+## Anthropic Claude
+
+`anthropic_messages_responses(create)` in `agentboss.anthropic_api` lets `GPTAdapter` use the Anthropic Messages API. `create(**payload)` receives `model`, `max_tokens`, `system`, `messages`, and, when tools are declared, `tools` and `tool_choice` with `disable_parallel_tool_use=True`. It returns the parsed JSON of `POST /v1/messages`. Claude `tool_use` blocks become function calls for `GPTAdapter`, which still checks that the tool was advertised, validates arguments locally, and sends the call through the gateway. Approval stays with the trusted host through `resolve_approval()`.
+
+```python
+from agentboss import GPTAdapter
+from agentboss.anthropic_api import anthropic_messages_from_env, anthropic_messages_responses
+
+respond = anthropic_messages_responses(anthropic_messages_from_env())  # reads ANTHROPIC_API_KEY now
+adapter = GPTAdapter(gateway, tools, respond, model=model)
+```
+
+Assistant turns are replayed with the content blocks Claude returned, including thinking blocks. Tool results go back as `tool_result` blocks. Only a reply with `stop_reason` `tool_use` can propose a call, and only `end_turn` or `stop_sequence` finishes with text. Replies cut off by `max_tokens`, paused turns, parallel calls, and unknown block types stop the run. A `refusal` is returned as the final text.
+
+`anthropic_messages_from_env()` reads `ANTHROPIC_API_KEY` only when the host creates it, sends `x-api-key` and `anthropic-version: 2023-06-01` to `https://api.anthropic.com/v1/messages`, and follows no redirects or environment proxies. Failures raise `TransportError` with a safe `category` and `status`, and the message `Anthropic Messages request failed`, without provider bodies.
+
+To try the live path with your own key:
+
+```bash
+export ANTHROPIC_API_KEY=...
+export ANTHROPIC_MODEL=...   # a tool-capable Claude model available to your account
+python -m agentboss.anthropic_smoke --live
+```
+
+It refuses to run without `--live` and both variables, uses only local simulated tools, runs the same checks as the OpenAI smoke test, and uses the same exit codes. **The live Anthropic API has not been tested.** The adapter was tested offline with recorded-style fixtures and scripted replies.
+
+## MCP server
+
+`MCPServer` in `agentboss.mcp_server` is a Model Context Protocol server, built with the standard library, that speaks newline-delimited JSON-RPC over standard input and output. An MCP client can list the tools the host declared and call them. Each call goes through `Gateway.execute()`, so policy, prerequisites, approval, verification, and the audit log apply.
+
+The trusted host writes a small launcher that builds the gateway and declares tools with `GPTTool`, then serves stdio. `examples/mcp_stdio.py` is such a launcher with local simulated tools:
+
+```python
+from agentboss import GPTTool
+from agentboss.mcp_server import MCPServer
+
+server = MCPServer(gateway, [
+    GPTTool("draft_note", "Draft one short synthetic note.", {"text": "string"}),
+    GPTTool("publish_note", "Publish the drafted note.", {"channel": "string"}),
+])
+server.serve_stdio()
+```
+
+A coding tool that supports local stdio MCP servers is pointed at that launcher, for example with a configuration entry shaped like this (the exact file and keys depend on the tool):
+
+```json
+{
+  "mcpServers": {
+    "agentboss": {
+      "command": "python",
+      "args": ["-m", "examples.mcp_stdio"],
+      "cwd": "/path/to/AgentBoss"
+    }
+  }
+}
+```
+
+Behavior:
+
+- `tools/list` returns only the declared tools. A call to any other tool, including a tool registered in the gateway but not declared, is denied and audited.
+- Arguments are validated against the `GPTTool` schema before the gateway is called.
+- Results carry a JSON status in `structuredContent` and as text: `completed`, `pending_approval`, `blocked`, `invalid`, `failed`, `rejected`, `expired`, or `unavailable`. Everything except `completed` sets `isError`. Raw tool results are not returned unless the host sets `model_output` on the `GPTTool`.
+- A call that needs approval does not run. The client gets `pending_approval`, without the request ID. Repeating the same call while it is pending does not create another request.
+- The client cannot approve. There is no approval method; unknown methods, including `approve`, get "Method not found". The trusted host approves or rejects through the gateway, for example from the approval dashboard running in the same host process.
+- After the host decides, the client repeats the same call to collect the outcome: `completed`, `rejected`, `expired`, or `failed`. The outcome is delivered once, and collecting it never runs the tool again. A later identical call is a new request.
+- The server observes decisions by wrapping `approve()`, `reject()`, `approve_signed()`, and `reject_signed()` on the gateway object it was given and on its root. Decide on that gateway object. If a request is resolved another way, the client is told `unavailable` and the tool is not run again.
+
+The protocol was tested offline, including by starting `examples/mcp_stdio.py` as a subprocess. No specific coding tool or MCP client product was tested with it. Supported protocol versions are `2025-06-18`, `2025-03-26`, and `2024-11-05`; another requested version gets `2025-06-18`. Only stdio is supported, and JSON-RPC batches are refused.
+
 ## Packaging
 
 The project builds with standard tools, for example `uv build` or `python -m build`. The version in `pyproject.toml` is `0.4.0a1`. Nothing has been published to PyPI.
@@ -190,7 +261,7 @@ If you run tool-using agents and want to try AgentBoss, the most useful feedback
 ## Status
 
 - **Live local smoke test passed** with Ollama 0.40.22 and Qwen3 1.7B on CPU using synthetic tool actions. Verified pause for approval, execution once after approval, and policy denial without execution. The cloud participant in that conversation test was simulated.
-- Offline tests pass, including tests for named approvers, notification hooks, resource and freshness prerequisites, checkpoint storage and concurrent writers, the dashboard, and the Chat Completions and callable adapters. GPT replies and HTTP calls were mocked. **The live OpenAI GPT API has not been tested.**
+- Offline tests pass, including tests for named approvers, notification hooks, resource and freshness prerequisites, checkpoint storage and concurrent writers, the dashboard, the Chat Completions and callable adapters, and the Anthropic adapter and MCP server. GPT replies and HTTP calls were mocked. **The live OpenAI GPT API has not been tested, and neither has the live Anthropic API.**
 - The project is a Python library with terminal demos and a local approval dashboard. Hosting, multi-user rooms, and adapters tested against live third-party providers are not included. It is not a sandbox.
 
 ## License

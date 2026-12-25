@@ -1,5 +1,18 @@
 # Release notes
 
+## Unreleased — Anthropic adapter and MCP server
+
+**Compatibility**
+
+- Existing OpenAI, Chat Completions, Ollama, and callable paths are unchanged. The package version stays `0.4.0a1`.
+- `MCPServer` wraps the `approve()`, `reject()`, `approve_signed()`, and `reject_signed()` methods of the gateway it is given, and of its root, to observe decisions. The methods behave the same.
+
+**Additions**
+
+- `anthropic_messages_responses()` adapts Anthropic Messages API replies, including Claude `tool_use` blocks, to `GPTAdapter`. `anthropic_messages_from_env()` is an optional live transport that reads `ANTHROPIC_API_KEY` only when the host creates it and reports failures as `TransportError` with a safe category.
+- `python -m agentboss.anthropic_smoke --live`: opt-in live Anthropic smoke test. Not run against the live API.
+- `MCPServer`: a standard-library MCP stdio server that routes client tool calls through the gateway. Clients cannot approve; approvals stay with the trusted host. Undeclared tools are denied. `examples/mcp_stdio.py` is a sample launcher. Tested offline only.
+
 ## Unreleased — production readiness
 
 **Compatibility**
