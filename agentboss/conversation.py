@@ -111,12 +111,19 @@ class Conversation:
         self._active = (agent, adapter, private)
         return self._accept(adapter.run(prompt))
 
-    def resolve_approval(self, *, approved):
-        """Resume exactly the pending turn after the trusted host's decision."""
+    def resolve_approval(self, *, approved, approver=None, signature=None):
+        """Resume exactly the pending turn after the trusted host's decision.
+
+        Pass approver and signature when the gateway requires named approvers.
+        """
         if not self._pending or type(approved) is not bool:
             raise RuntimeError("A pending request and an explicit boolean decision are required")
+        if (approver is None) != (signature is None):
+            raise ValueError("Pass both approver and signature, or neither")
         self._pending = False
-        return self._accept(self._active[1].resolve_approval(approved=approved))
+        if approver is None:
+            return self._accept(self._active[1].resolve_approval(approved=approved))
+        return self._accept(self._active[1].resolve_approval(approved=approved, approver=approver, signature=signature))
 
     def _accept(self, result):
         if result.status == "pending_approval":

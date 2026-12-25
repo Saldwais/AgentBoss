@@ -34,6 +34,13 @@ The scripted worker first requests a move into a known obstacle. AgentBoss block
 - HMAC-chained audit records with raw arguments/results omitted
 - Optional approval expiry, and per-turn task scopes in conversations
 - Whole-word content checks, with substring matching available as an option
+- Named approvers: decisions signed with an approver's secret and recorded by name
+- Delivery of pending approval requests to a host callback or HTTPS webhook
+- Prerequisites bound to the same resource and to a maximum age
+- Audit checkpoints on separate storage, advisory locking for concurrent writers
+- Local approval inbox and audit dashboard with search and JSON/CSV export
+- Adapters for OpenAI-compatible Chat Completions APIs and plain Python planners
+- An opt-in live OpenAI smoke test
 
 ## Architecture
 
@@ -83,11 +90,108 @@ In Python, use `Conversation(gateway)` and register each `Agent(name, model, res
 - **Conversations.** By default each `Conversation.ask()` turn now runs in its own gateway task scope (`Gateway.new_task()`). Completed-tool prerequisites and report events no longer carry from one turn or agent to the next, so one agent's completed tool cannot satisfy another turn's prerequisite, and one turn's critical violation does not lower another turn's report. `Conversation.turn_reports` returns one report per turn for the trusted host. The shared gateway still records every event in the same HMAC-chained audit log and its `report()` still summarizes the whole conversation. Pending approvals from a turn stay reviewable and decidable through the shared gateway's `review()`, `approve()`, and `reject()`. `Conversation(gateway, task_scope="conversation")` restores the earlier shared behavior. This is a behavior change from 0.3.0-alpha.1.
 - **Audit truncation.** New audit logs start with a signed header row, and every append updates a signed checkpoint file (`audit.jsonl.checkpoint` by default, or `checkpoint=` another path, ideally on storage the writer of the log cannot change). `read_verified()` fails if trailing rows were removed, if the checkpoint was removed or altered, or if the log was deleted while its checkpoint remains. `read_verified()` still returns only event rows. Logs written by earlier versions stay readable and can be protected with `Audit.seal()`, but a sealed legacy log cannot detect deletion of its checkpoint. Deleting a log together with its checkpoint still looks like a new log, and restoring an older log together with its matching older checkpoint is not detected, so keep an external copy of the latest checkpoint for those cases. Only one process should write a log.
 
+## Named approvers and approval delivery
+
+By default `approve()` and `reject()` work as before and trust the calling host code. To require a named, authenticated approver, create an `ApproverRegistry`, add approvers with a secret of at least 16 characters, and pass it as `Gateway(..., approvers=registry)`. Then plain `approve()` and `reject()` raise `ApproverAuthError` and leave the request pending, unless you pass `allow_unattributed_approval=True`.
+
+```python
+from agentboss import ApproverRegistry, Gateway
+
+registry = ApproverRegistry()
+registry.add("alice", approver_secret)          # keep secrets away from agents
+gateway = Gateway(policies, tools, audit, approvers=registry)
+
+signature = gateway.sign_decision(request_id, "alice", approver_secret)
+gateway.approve_signed(request_id, "alice", signature)
+```
+
+The signature is an HMAC over the approver name, request ID, decision, and a digest of the tool, arguments, and creation time, so it cannot be reused for another request or turned into a rejection. The audit row for the decision records `"approver": "alice"`. Failed attempts are audited as `approval_auth_failed` with warning severity and do not consume the request. `reject_signed()` works the same way. `GPTAdapter.resolve_approval()` and `Conversation.resolve_approval()` accept `approver=` and `signature=`. The registry keeps a key derived from each secret in trusted host memory, so this proves the decision came from someone who knows the secret. It does not defend against a compromised host and does not prove a human was present. `registry.set_enabled(name, False)` disables an approver.
+
+To tell someone a request is waiting, pass `approval_notifier=`:
+
+- `CallbackNotifier(fn)` calls your function with a dict containing the request ID, tool, creation time, and time left. Arguments are left out unless `include_arguments=True`.
+- `WebhookNotifier(url, signing_secret=...)` sends an HTTPS JSON POST, which works with a Slack incoming webhook or an email-sending service. It adds an `X-AgentBoss-Signature` HMAC header when given a secret, refuses plain HTTP except for loopback with `allow_insecure_localhost=True`, and leaves out arguments by default.
+- `BackgroundNotifier(notifier)` delivers on a worker thread so a slow destination does not hold up the agent.
+
+If delivery fails, the request stays pending and an `approval_notify_failed` row is written. Notifications carry the request ID, which is enough to find the request but not to approve it.
+
+## Prerequisites for a specific resource and freshness
+
+A prerequisite can be a tool name, as before, or a `Prerequisite`:
+
+```python
+from agentboss import Policy, Prerequisite
+
+policies = [
+    Policy("check_file", resource="path"),
+    Policy("write_file", resource="path",
+           required=(Prerequisite("check_file", same_resource=True, max_age=300),)),
+]
+```
+
+`same_resource=True` means `check_file` must have succeeded for the same resource key as the current call, so checking `a.txt` does not allow writing `b.txt`. Both policies need `resource`, either an argument name or a callable that returns a key from the arguments; if the key cannot be determined, the call is blocked. `max_age` is in seconds on a monotonic clock. A plain `Prerequisite("check_file")` behaves like the string `"check_file"`. Prerequisite history belongs to the task scope, as before.
+
+## Audit checkpoints and concurrent writers
+
+`Audit(path, key, checkpoint=...)` accepts a path, `FileCheckpointStore(directory=other_directory, name="audit.jsonl.checkpoint")`, or any object with `read()` (returning the text or `None`) and `write(text)`, so the checkpoint can be kept on separate storage or a remote service.
+
+Writers that use `Audit` objects on the same log, in threads or processes, take an advisory lock on `<path>.lock`, re-verify the log under the lock, and chain onto the latest row. Readers take the same lock. This needs `fcntl`, which Unix systems have; elsewhere use one writer. Writers that do not use this lock, such as earlier versions, are not coordinated.
+
+If a crash happens after a row is written but before its checkpoint is updated, the checkpoint is behind the log. Verification accepts this only when the extra rows chain correctly from the checkpoint, and `Audit.repair()` rewrites the checkpoint.
+
+Still not detected: deleting the log and its checkpoint together, and restoring an older log together with its matching older checkpoint. Because a checkpoint behind the log is now accepted, replacing only the checkpoint with an older valid one is also no longer flagged; that does not hide removed rows by itself, but keep an external copy of the latest checkpoint on storage the log writer cannot change.
+
+## Local approval inbox and audit dashboard
+
+`ApprovalConsole` serves a small web UI from the trusted host process, using only the standard library:
+
+```python
+from agentboss.dashboard import ApprovalConsole
+
+console = ApprovalConsole(gateway, registry, audit)   # gateway must be created with approvers=registry
+console.serve_in_background("127.0.0.1", 8765)
+```
+
+Approvers sign in with their name and secret. The inbox lists pending requests with their arguments and lets the signed-in approver approve or reject; each decision is signed and recorded with their name. The audit page searches verified rows by tool, status, approver, and text, and exports the filtered rows as JSON or CSV. A log that fails verification is not shown or exported.
+
+Protections: sessions are random, HttpOnly, SameSite=Strict cookies that expire after an hour; every decision form needs the session's CSRF token and a matching Origin; requests with an unexpected Host header are refused; five failed sign-ins from one address block that address for five minutes; pages escape displayed values and send a strict content security policy. The server binds to `127.0.0.1` by default. It has no TLS, so do not expose it to a network directly; if approvers are remote, put it behind a trusted TLS proxy and restrict who can reach it. Agents must never be able to reach it. Use the dashboard for approvals made through `Gateway.execute()`. For a paused `GPTAdapter` or `Conversation`, decide through its `resolve_approval(approved=..., approver=..., signature=...)` so the paused run can continue.
+
+`search_audit()` and `export_audit()` are also available directly in Python.
+
+## Other model APIs and planners
+
+`GPTAdapter` talks to the Responses protocol. Two adapters translate other sources into it, and every proposed call still goes through the gateway:
+
+- `chat_completions_responses(complete)` for OpenAI-compatible Chat Completions APIs. `complete(**payload)` returns the parsed `/chat/completions` JSON. `chat_completions_from_env(base_url=...)` in `agentboss.openai_api` is a built-in HTTP transport; `base_url` must be HTTPS, or HTTP on localhost. Replies that stopped because of length or content filtering are treated as incomplete, so the run stops.
+- `callable_responses(propose)` for a plain Python function, such as a rule-based planner or a local model wrapper. `propose(context)` returns `{"tool": name, "arguments": {...}}` or `{"text": "..."}`.
+
+These adapters were tested offline with fixtures and scripted replies. No live provider other than the previously tested local Ollama path has been tested.
+
+## Live OpenAI smoke test
+
+The live OpenAI Responses path has not been tested by the maintainers. To test it with your own key:
+
+```bash
+export OPENAI_API_KEY=...
+export OPENAI_MODEL=...   # a tool-capable model available to your project
+python -m agentboss.live_smoke --live
+```
+
+It refuses to run without `--live` and both variables. It makes real API requests, which cost a small amount, and uses only local simulated tools. It checks that publishing pauses for approval, that approval publishes once, that publishing before drafting is blocked, and that the audit verifies. Exit codes: 0 all checks passed, 1 a check failed, 2 not run, 3 provider error. The offline tests do not need a key.
+
+## Packaging
+
+The project builds with standard tools, for example `uv build` or `python -m build`. The version in `pyproject.toml` is `0.4.0a1`. Nothing has been published to PyPI.
+
+## Using AgentBoss at work
+
+If you run tool-using agents and want to try AgentBoss, the most useful feedback is where it blocked something it should have allowed, allowed something it should have blocked, or was hard to wire in. Please open an issue on the GitHub repository with a minimal example that uses synthetic data, and do not include secrets. Report security problems privately as described in [SECURITY.md](SECURITY.md).
+
 ## Status
 
 - **Live local smoke test passed** with Ollama 0.40.22 and Qwen3 1.7B on CPU using synthetic tool actions. Verified pause for approval, execution once after approval, and policy denial without execution. The cloud participant in that conversation test was simulated.
-- **88 offline tests passed** (35 from the preview plus tests for the changes above). GPT replies and HTTP calls were mocked. **The live OpenAI GPT API has not been tested.**
-- The preview is a Python library with a single-user terminal demo. Other cloud-provider integrations, a dashboard, hosting, multi-user rooms, and authenticated approval are not included.
+- Offline tests pass, including tests for named approvers, notification hooks, resource and freshness prerequisites, checkpoint storage and concurrent writers, the dashboard, and the Chat Completions and callable adapters. GPT replies and HTTP calls were mocked. **The live OpenAI GPT API has not been tested.**
+- The project is a Python library with terminal demos and a local approval dashboard. Hosting, multi-user rooms, and adapters tested against live third-party providers are not included. It is not a sandbox.
 
 ## License
 
