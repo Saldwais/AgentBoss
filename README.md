@@ -196,3 +196,48 @@ If you run tool-using agents and want to try AgentBoss, the most useful feedback
 ## License
 
 [MIT License](LICENSE) — Copyright (c) 2026 Saleh Aldwais.
+
+### Evidence-backed per-agent run reports (experimental)
+
+The host can opt in to a separate attributed task scope and produce a redacted
+report from the verified audit chain rather than trusting an agent's final
+message. The goal predicate is a separate, explicit trusted-host check:
+
+```python
+from agentboss import Attribution, evidence_report
+
+scope = gateway.new_task(attribution=Attribution(
+    agent="reviewer", provider="local", model="my-model", policy_version="v1"
+))
+# Pass scope to the model adapter, then complete all pending work.
+# Once the scope is quiescent, the trusted host evaluates its own predicate:
+scope.attest_goal(lambda: verified_artifact_exists())
+report = evidence_report(gateway.audit)
+```
+
+Try the end-to-end three-agent offline demonstration:
+
+```bash
+python -m examples.evidence_demo
+```
+
+It uses scripted model replies and synthetic local actions. The writer achieves
+its goal but is flagged for attempting an unadvertised function. The publisher
+pauses before execution, completes only after host approval, and is evaluated
+separately. The reviewer completes a clean observed run.
+
+Each report includes host-selected labels, a generated run ID, tool names,
+status/severity counts, a redacted timeline, flags, and the independent goal
+attestation. The HMAC chain is checked before returning the report, with legacy
+unattributed events counted separately. A later event in a run invalidates an
+older goal attestation. Empty runs are not treated as clean evidence. Reports
+avoid prompts, arguments, tool results, approval tokens, and raw HMACs.
+Use only non-secret labels. The labels are not authenticated provider identities.
+
+Limitations: report flags are observations, not proof no other activity occurred.
+Event counts do not reconstruct individual approval IDs or establish exactly-once
+execution; unreconciled counts call for review. This does not add authorization
+or change the enforcement rules. Only gateway-routed actions are visible. A
+trusted host must quiesce the task before attesting its goal. Existing Audit
+checkpoint and rollback limitations still apply; keep an independently protected
+checkpoint to detect a rollback of both the log and its local checkpoint.

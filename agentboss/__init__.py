@@ -6,3 +6,5 @@ from .ollama import ollama_responses
 from .approvals import (ApprovalRequest, ApproverAuthError, ApproverRegistry, BackgroundNotifier,
                         CallbackNotifier, WebhookNotifier)
 from .adapters import callable_responses, chat_completions_responses
+
+from .evidence import Attribution, evidence_report

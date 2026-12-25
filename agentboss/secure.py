@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from dataclasses import dataclass
 from .core import Blocked
+from .evidence import begin_run, attest_goal as _attest_goal
 from .approvals import ApprovalRequest, ApproverAuthError, ApproverRegistry, request_binding
 
 class ApprovalRequired(Blocked):
@@ -374,11 +375,13 @@ class Gateway:
         self._pending={}
         self.pending=_PendingView(self)
         self.events=[]
-    def new_task(self):
+        self._run_metadata=None
+    def new_task(self, *, attribution=None):
         """Return a task scope sharing policies, tools and the audit log.
 
         The scope has its own completed-tool set, report events and pending
-        approvals. Pending requests stay visible through the root gateway's
+        approvals. Optional Attribution records a signed run identity.
+        Pending requests stay visible through the root gateway's
         `pending`, `review()`, `approve()` and `reject()`.
         """
         scope=object.__new__(Gateway)
@@ -399,7 +402,16 @@ class Gateway:
         scope._pending=root._pending
         scope.pending=_PendingView(scope)
         scope.events=[]
+        scope._run_metadata=begin_run(scope.audit, attribution) if attribution is not None else None
         return scope
+    @property
+    def run_id(self):
+        return None if self._run_metadata is None else self._run_metadata["run_id"]
+    def attest_goal(self, check):
+        """Trusted host only: evaluate and record a run-specific goal predicate."""
+        if self._run_metadata is None:
+            raise ValueError("Task scope requires attribution")
+        return _attest_goal(self.audit, self._run_metadata, check)
     @property
     def is_task_scope(self):
         return self._root is not self
@@ -409,6 +421,7 @@ class Gateway:
         e={"time":datetime.now(timezone.utc).isoformat(),"tool":tool if tool in self.policies else "[unregistered]","status":status,"reason":reason,"severity":severity,"arguments":redact(args),"result":redact(result)}
         if level is not None: e["level"]=level
         if approver is not None: e["approver"]=approver
+        if self._run_metadata is not None: e["run"]=dict(self._run_metadata)
         self.audit.append(e)
         self.events.append(e)
         if self._root is not self: self._root.events.append(e)
