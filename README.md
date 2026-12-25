@@ -258,6 +258,8 @@ The project builds with standard tools, for example `uv build` or `python -m bui
 
 If you run tool-using agents and want to try AgentBoss, the most useful feedback is where it blocked something it should have allowed, allowed something it should have blocked, or was hard to wire in. Please open an issue on the GitHub repository with a minimal example that uses synthetic data, and do not include secrets. Report security problems privately as described in [SECURITY.md](SECURITY.md).
 
+Test evidence recorded by Grok Bot is in [EVIDENCE.md](EVIDENCE.md).
+
 ## Status
 
 - **Live local smoke test passed** with Ollama 0.40.22 and Qwen3 1.7B on CPU using synthetic tool actions. Verified pause for approval, execution once after approval, and policy denial without execution. The cloud participant in that conversation test was simulated.
