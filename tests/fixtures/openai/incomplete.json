@@ -1,0 +1,19 @@
+{
+  "id": "resp_recorded_4",
+  "object": "response",
+  "status": "incomplete",
+  "incomplete_details": {
+    "reason": "max_output_tokens"
+  },
+  "model": "recorded-model",
+  "output": [
+    {
+      "id": "fc_3",
+      "type": "function_call",
+      "status": "incomplete",
+      "call_id": "call_x",
+      "name": "draft_note",
+      "arguments": "{\"text\":\"Demo"
+    }
+  ]
+}

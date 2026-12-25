@@ -1,0 +1,25 @@
+{
+  "id": "resp_recorded_2",
+  "object": "response",
+  "created_at": 1766500001,
+  "status": "completed",
+  "model": "recorded-model",
+  "output": [
+    {
+      "id": "rs_2",
+      "type": "reasoning",
+      "summary": [],
+      "encrypted_content": "recorded-opaque-reasoning-2"
+    },
+    {
+      "id": "fc_2",
+      "type": "function_call",
+      "status": "completed",
+      "call_id": "call_publish",
+      "name": "publish_note",
+      "arguments": "{\"channel\":\"demo\"}"
+    }
+  ],
+  "parallel_tool_calls": false,
+  "store": false
+}
