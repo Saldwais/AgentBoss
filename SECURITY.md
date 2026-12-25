@@ -18,6 +18,9 @@ AgentBoss is an experimental trusted-host gateway, not a sandbox or certified sa
 - Approval notifications can include the request ID. Anyone who receives it still cannot approve without host access or an approver secret.
 - Scores are heuristics, not security guarantees.
 - Real robots require independent local safety systems and emergency stops.
+- The Anthropic adapter follows the same rules as the GPT adapter: keep the transport and approval loop in trusted host code, and keep `ANTHROPIC_API_KEY` out of prompts, schemas, and tool data.
+- The MCP server runs in the trusted host process. Start it yourself and connect only the client you intend to supervise. The stdio client is untrusted: it can propose declared tool calls but cannot approve, reject, or see request IDs. Approvers must decide through the gateway, the dashboard, or signed decisions, on a channel the client cannot reach. Do not expose the server over a network socket.
+- An MCP client that repeats a call after approval receives the stored outcome once. Treat a `completed` status as the result of one execution, not as permission for more.
 - Do not report secrets or vulnerabilities in public issues.
 
 ## Trust boundary and recommended deployment

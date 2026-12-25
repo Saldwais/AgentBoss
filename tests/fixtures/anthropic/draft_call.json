@@ -1,0 +1,13 @@
+{
+  "id": "msg_fixture_1",
+  "type": "message",
+  "role": "assistant",
+  "model": "fixture-model",
+  "content": [
+    {"type": "text", "text": "Drafting the note."},
+    {"type": "tool_use", "id": "toolu_fixture_1", "name": "draft_note", "input": {"text": "Fixture note"}}
+  ],
+  "stop_reason": "tool_use",
+  "stop_sequence": null,
+  "usage": {"input_tokens": 0, "output_tokens": 0}
+}
