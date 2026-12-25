@@ -191,6 +191,60 @@ class AnthropicAdapterTests(Case):
             anthropic_messages_responses(None)
 
 
+    def test_each_tool_result_keeps_its_own_tool_use_id(self):
+        create, requests = self.scripted([
+            claude_call("draft_note", "toolu_first", text="one"),
+            claude_call("draft_note", "toolu_second", text="two"),
+            claude_text("done"),
+        ])
+        adapter = self.adapter(self.gateway(), create)
+        self.assertEqual(adapter.run("Draft twice.").status, "completed")
+        self.assertEqual(self.notes, ["one", "two"])
+        messages = requests[2]["messages"]
+        uses = [b["id"] for m in messages if m["role"] == "assistant" for b in m["content"] if b["type"] == "tool_use"]
+        results = [b["tool_use_id"] for m in messages if m["role"] == "user" and isinstance(m["content"], list)
+                   for b in m["content"] if b["type"] == "tool_result"]
+        self.assertEqual(uses, ["toolu_first", "toolu_second"])
+        self.assertEqual(results, uses)
+        self.assertEqual([m["role"] for m in messages], ["user", "assistant", "user", "assistant", "user"])
+
+    def test_approval_after_tool_use_id_is_returned_with_that_id(self):
+        create, requests = self.scripted([
+            claude_call("draft_note", "toolu_a", text="Demo note"),
+            claude_call("publish_note", "toolu_publish", channel="demo"),
+            claude_text("Published."),
+        ])
+        adapter = self.adapter(self.gateway(), create)
+        self.assertEqual(adapter.run("Go.").status, "pending_approval")
+        self.assertEqual(adapter.resolve_approval(approved=True).status, "completed")
+        last = requests[2]["messages"][-1]
+        self.assertEqual(last["role"], "user")
+        self.assertEqual(last["content"][0]["tool_use_id"], "toolu_publish")
+
+    def test_expired_approval_stops_without_publishing(self):
+        now = [0.0]
+        create, _ = self.scripted([
+            claude_call("draft_note", "toolu_a", text="Demo note"),
+            claude_call("publish_note", "toolu_b", channel="demo"),
+        ])
+        gateway = self.gateway(approval_ttl=10, clock=lambda: now[0])
+        adapter = self.adapter(gateway, create)
+        result = adapter.run("Go.")
+        self.assertEqual(result.status, "pending_approval")
+        now[0] = 11.0
+        self.assertEqual(adapter.resolve_approval(approved=True).status, "stopped")
+        self.assertEqual(self.published, [])
+        self.assertIn("approval_expired", self.statuses())
+        self.assertNotIn("allowed", [r["status"] for r in self.audit.read_verified() if r["tool"] == "publish_note"])
+
+    def test_incompatible_registered_tool_is_rejected_before_execution(self):
+        # hidden_tool is registered in the gateway but not declared to the model.
+        create, _ = self.scripted([claude_call("hidden_tool", "toolu_h")])
+        adapter = self.adapter(self.gateway(), create)
+        self.assertEqual(adapter.run("Use hidden.").status, "stopped")
+        self.assertNotIn("attempt", self.statuses())
+
+
 class AnthropicTransportTests(unittest.TestCase):
     def test_key_is_read_only_when_created(self):
         with mock.patch.dict(os.environ, {}, clear=True):
@@ -495,6 +549,47 @@ class MCPServerTests(Case):
             MCPServer(self.gateway(), [GPTTool("missing", "x")])
         with self.assertRaises(ValueError):
             MCPServer(self.gateway(), self.tools() + self.tools()[:1])
+
+
+    def test_verification_failure_is_reported_and_audited(self):
+        audit_gateway = Gateway([
+            Policy("draft_note", verify=lambda a, r: False),
+        ], {"draft_note": lambda text: self.notes.append(text) or {"internal": text}}, self.audit)
+        server = self.server(audit_gateway, [GPTTool("draft_note", "Draft.", {"text": "string"})])
+        result = self.call(server, "draft_note", {"text": "hello"})
+        self.assertTrue(result["isError"])
+        self.assertEqual(self.status(result), "blocked")
+        self.assertEqual(self.notes, ["hello"])  # verification runs after execution
+        self.assertIn("verification_failed", self.statuses())
+
+    def test_approved_call_that_fails_verification_is_reported_failed(self):
+        gateway = Gateway([
+            Policy("draft_note"),
+            Policy("publish_note", required=("draft_note",), approval=True, verify=lambda a, r: False),
+        ], {"draft_note": lambda text: self.notes.append(text),
+            "publish_note": lambda channel: self.published.append(channel) or True}, self.audit)
+        server = self.server(gateway)
+        self.call(server, "draft_note", {"text": "note"})
+        self.assertEqual(self.status(self.call(server, "publish_note", {"channel": "demo"})), "pending_approval")
+        from agentboss.secure import Blocked
+        with self.assertRaises(Blocked):
+            gateway.approve(server.pending_calls()[0])
+        self.assertEqual(self.status(self.call(server, "publish_note", {"channel": "demo"})), "failed")
+        self.assertIn("verification_failed", self.statuses())
+
+    def test_audit_records_policy_approval_execution_and_verification(self):
+        gateway = self.gateway()
+        server = self.server(gateway)
+        self.call(server, "publish_note", {"channel": "demo"})  # prerequisite missing
+        self.call(server, "draft_note", {"text": "note"})
+        self.call(server, "publish_note", {"channel": "demo"})
+        gateway.approve(server.pending_calls()[0])
+        self.assertEqual(self.status(self.call(server, "publish_note", {"channel": "demo"})), "completed")
+        rows = [(r["tool"], r["status"]) for r in self.audit.read_verified()]
+        for expected in (("publish_note", "blocked"), ("draft_note", "allowed"), ("publish_note", "pending"),
+                         ("publish_note", "approved"), ("publish_note", "attempt"), ("publish_note", "allowed")):
+            self.assertIn(expected, rows)
+        self.assertEqual(self.published, ["demo"])
 
 
 if __name__ == "__main__":
