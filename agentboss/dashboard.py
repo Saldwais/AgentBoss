@@ -183,13 +183,25 @@ class ApprovalConsole:
 _STYLE = ("body{font-family:system-ui,sans-serif;max-width:960px;margin:2em auto;padding:0 1em}"
           "table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:4px 6px;"
           "text-align:left;vertical-align:top;font-size:14px}pre{white-space:pre-wrap;margin:0}"
-          ".err{color:#a00}.muted{color:#666}")
+          ".err{color:#a00}.muted{color:#666}"
+          ".edition{border:1px solid #c5ccd5;background:#f5f7fa;border-radius:6px;"
+          "padding:10px 12px;font-size:14px}.edition a{color:#0645ad}")
+
+
+# A static public documentation link only; it never receives console data.
+_EDITION_PREVIEW = (
+    "<aside class='edition' aria-label='AgentBoss editions'><strong>AgentBoss Basic</strong>"
+    " &middot; Free, open-source developer preview<br>"
+    "AgentBoss Pro+ &mdash; coming soon (planned paid edition). "
+    "<a href='https://github.com/Saldwais/AgentBoss#agentboss-basic-vs-agentboss-pro' "
+    "target='_blank' rel='noopener noreferrer'>Compare editions</a></aside>"
+)
 
 
 def _page(title, body):
     return ("<!doctype html><html><head><meta charset='utf-8'><title>" + html.escape(title)
             + "</title><style>" + _STYLE + "</style></head><body><h1>" + html.escape(title) + "</h1>"
-            + body + "</body></html>")
+            + _EDITION_PREVIEW + body + "</body></html>")
 
 
 class _Handler(BaseHTTPRequestHandler):
