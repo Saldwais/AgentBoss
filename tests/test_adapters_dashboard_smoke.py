@@ -281,6 +281,33 @@ class DashboardTests(unittest.TestCase):
         _, body, _ = client.get("/")
         return body.split("name='csrf' value='")[1].split("'")[0]
 
+    def test_proplus_preview_on_login_and_authenticated_pages(self):
+        client = Client(self.base)
+        url = "https://github.com/Saldwais/AgentBoss#agentboss-basic-vs-agentboss-pro"
+        link = "href='" + url + "' target='_blank' rel='noopener noreferrer'"
+        for path in ("/login",):
+            status, body, headers = client.get(path)
+            self.assertEqual(status, 200)
+            self.assertIn("AgentBoss Basic", body)
+            self.assertIn("AgentBoss Pro+ &mdash; coming soon", body)
+            self.assertIn(link, body)
+            self.assertEqual(headers["Referrer-Policy"], "no-referrer")
+            self.assertIn("default-src 'none'", headers["Content-Security-Policy"])
+            self.assertIn("form-action 'self'", headers["Content-Security-Policy"])
+            self.assertEqual(headers["Cache-Control"], "no-store")
+        self.assertEqual(client.get("/")[0], 303)
+        self.assertEqual(self.login(client)[0], 303)
+        for path in ("/", "/audit"):
+            status, body, headers = client.get(path)
+            self.assertEqual(status, 200)
+            self.assertIn(link, body)
+            self.assertEqual(headers["Referrer-Policy"], "no-referrer")
+            self.assertEqual(body.count(url), 1)
+        for path in ("/health", "/export.json", "/export.csv"):
+            status, body, _ = client.get(path)
+            self.assertEqual(status, 200)
+            self.assertNotIn(url, body)
+
     def test_requires_registry_on_gateway(self):
         plain = Gateway([Policy("pay")], {"pay": lambda: True}, self.audit)
         with self.assertRaises(ValueError):
