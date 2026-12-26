@@ -6,6 +6,20 @@
 
 AgentBoss is an experimental Python supervision gateway for tool-using AI agents. It checks proposed actions before invoking registered tools, supports trusted-host approval, verifies outputs with application-defined callbacks, and produces 0–10 audit reports.
 
+## AgentBoss Basic vs AgentBoss Pro+
+
+| | AgentBoss Basic | AgentBoss Pro+ |
+| --- | --- | --- |
+| **Availability** | Available now as an open-source developer preview | In development; not yet available for purchase |
+| **Edition** | Free, MIT-licensed, self-hosted Python library | Planned paid, hosted edition for teams |
+| **Policy and approval** | Local policy gateway, registered tools, named approvals and a local approval inbox | Planned centralized monitoring, approval workflows and workspace roles |
+| **Evidence and audit** | Local audit records, verification callbacks, reports and JSON/CSV export | Planned verified evidence workflows and encrypted exports |
+| **Agent collaboration** | Local conversation and supported adapter examples | Planned advanced team orchestration and shared workspaces |
+
+**Start with Basic:** [Quick start](#quick-start) · [Features](#features)
+
+**Pro+ is coming soon.** The commercial hosted edition is in development. The capabilities listed above are planned, not available features or security guarantees. There is no checkout, pricing, or subscription available today. Basic remains free and open source under its existing MIT license.
+
 ## Quick start
 
 Requires Python 3.10 or newer.
