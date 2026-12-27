@@ -1,6 +1,8 @@
 # AgentBoss
 
-![AgentBoss marketing illustration](docs/marketing/project-cover.jpg)
+[![AgentBoss project showcase and documented evidence](docs/marketing/project-evidence.jpg)](https://github.com/Saldwais/AgentToolBench/blob/main/validation/matched-agentboss-gate.md)
+
+**[Explore the documented evidence](https://github.com/Saldwais/AgentToolBench/blob/main/validation/matched-agentboss-gate.md)** · [View original project artwork](docs/marketing/project-cover.jpg)
 
 **Trust the process, not just the result.**
 
