@@ -34,3 +34,21 @@ jobs:
                       subprocess.check_call([python, "-I", "-m", *args], cwd=tmp)
       - name: Run full suite after independent packaging checks
         run: python -m unittest discover -v
+  baseline:
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2369ae6d51db40f7490bf28d2d3041f424984593
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - shell: python
+        run: |
+          import os, subprocess, sys
+          probe = "import ssl; c=ssl.create_default_context(); print(c.check_hostname, c.verify_mode)"
+          for label, env in [('empty', {}), ('root-only', {'SystemRoot': os.environ['SystemRoot']}), ('normal', os.environ.copy())]:
+              print(label, subprocess.run([sys.executable, '-I', '-c', probe], env=env).returncode, flush=True)
+      - run: python -m unittest -v tests.test_adapters_dashboard_smoke.ChatCompletionsAdapterTests.test_transport_base_url_rules tests.test_approvers_resources_storage.AuditStorageTests.test_threads_keep_one_valid_chain tests.test_approvers_resources_storage.AuditStorageTests.test_concurrent_processes_keep_one_valid_chain
