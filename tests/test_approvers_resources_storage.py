@@ -447,6 +447,33 @@ class AuditStorageTests(Base):
         rows = Audit(log, KEY).read_verified()
         self.assertEqual([r["tool"] for r in rows], ["a", "b"] * 5)
 
+    def test_windows_lock_failure_does_not_append_or_leak_descriptor(self):
+        from unittest.mock import Mock, patch
+        import os
+
+        log = self.dir / "lock-error.jsonl"
+        audit = Audit(log, KEY)
+        self.assertTrue(audit.locking)
+        backend = Mock()
+        backend.locking.side_effect = OSError("lock unavailable")
+        with patch("agentboss.secure.fcntl", None), patch("agentboss.secure.msvcrt", backend):
+            with self.assertRaisesRegex(OSError, "lock unavailable"):
+                audit.append({"tool": "denied"})
+            fd, mode, size = backend.locking.call_args.args
+            self.assertEqual((mode, size), (backend.LK_LOCK, 1))
+            with self.assertRaises(OSError):
+                os.fstat(fd)
+        self.assertFalse(log.exists())
+        audit.append({"tool": "retry"})
+        self.assertEqual(len(audit.read_verified()), 1)
+
+    def test_missing_lock_backend_fails_closed(self):
+        from unittest.mock import patch
+
+        with patch("agentboss.secure.fcntl", None), patch("agentboss.secure.msvcrt", None):
+            with self.assertRaisesRegex(RuntimeError, "locking unavailable"):
+                Audit(self.dir / "unsupported.jsonl", KEY)
+
     def test_concurrent_processes_keep_one_valid_chain(self):
         log = self.dir / "multi.jsonl"
         Audit(log, KEY).append({"tool": "init", "status": "allowed"})

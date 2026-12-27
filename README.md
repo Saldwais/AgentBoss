@@ -166,7 +166,7 @@ policies = [
 
 `Audit(path, key, checkpoint=...)` accepts a path, `FileCheckpointStore(directory=other_directory, name="audit.jsonl.checkpoint")`, or any object with `read()` (returning the text or `None`) and `write(text)`, so the checkpoint can be kept on separate storage or a remote service.
 
-Writers that use `Audit` objects on the same log, in threads or processes, take an advisory lock on `<path>.lock`, re-verify the log under the lock, and chain onto the latest row. Readers take the same lock. This needs `fcntl`, which Unix systems have; elsewhere use one writer. Writers that do not use this lock, such as earlier versions, are not coordinated.
+Writers that use `Audit` objects on the same log, in threads or processes, take an advisory lock on `<path>.lock`, re-verify the log under the lock, and chain onto the latest row. Readers take the same lock. Unix uses `fcntl.flock`. Windows uses an exclusive one-byte `msvcrt` lock for both readers and writers. Lock acquisition errors stop the operation. Writers that do not use this lock, such as earlier versions, are not coordinated.
 
 If a crash happens after a row is written but before its checkpoint is updated, the checkpoint is behind the log. Verification accepts this only when the extra rows chain correctly from the checkpoint, and `Audit.repair()` rewrites the checkpoint.
 

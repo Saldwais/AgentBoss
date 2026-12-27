@@ -140,10 +140,36 @@ class ChatCompletionsAdapterTests(AdapterCase):
         for url in ("http://example.com/v1", "https://u:p@example.com/v1", "ftp://x"):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 chat_completions_from_env(base_url=url)
-        with mock.patch.dict(os.environ, {}, clear=True), self.assertRaises(RuntimeError):
-            chat_completions_from_env()
-        with mock.patch.dict(os.environ, {}, clear=True):
+        # Preserve host TLS initialization (including SystemRoot on Windows).
+        with mock.patch.dict(os.environ):
+            os.environ.pop("OPENAI_API_KEY", None)
+            with self.assertRaises(RuntimeError):
+                chat_completions_from_env()
             self.assertTrue(callable(chat_completions_from_env(base_url="http://127.0.0.1:1234/v1")))
+
+
+    def test_chat_transport_preserves_https_verification(self):
+        import ssl
+
+        contexts = []
+
+        def inspect_context(handler, request):
+            contexts.append(handler._context)
+            raise OSError("offline")
+
+        from agentboss.openai_api import TransportError
+        with mock.patch.dict(os.environ, {"OPENAI_API_KEY": "fixture"}), \
+                mock.patch.object(urllib.request.HTTPSHandler, "https_open", inspect_context):
+            complete = chat_completions_from_env(base_url="https://example.invalid/v1")
+            with self.assertRaises(TransportError):
+                complete()
+        context, = contexts
+        # Older urllib delegates the default context to HTTPSConnection.
+        if context is None:
+            import http.client
+            context = http.client.HTTPSConnection("example.invalid")._context
+        self.assertTrue(context.check_hostname)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
 
 
 class CallableAdapterTests(AdapterCase):
