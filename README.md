@@ -1,5 +1,7 @@
 # AgentBoss
 
+![AgentBoss marketing illustration](docs/marketing/project-cover.jpg)
+
 **Trust the process, not just the result.**
 
 **Free, open-source developer preview.** [Release notes](CHANGELOG.md)
