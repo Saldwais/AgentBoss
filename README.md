@@ -22,7 +22,22 @@ AgentBoss is an experimental Python supervision gateway for tool-using AI agents
 
 ## Quick start
 
-Requires Python 3.10 or newer.
+Requires Python 3.10 or newer. To try a locally built preview from the
+source root in a fresh virtual environment, run:
+
+```bash
+python -m pip install build
+python -m build
+python -m pip install dist/agentboss-0.4.0a1-py3-none-any.whl
+cd ..
+python -m agentboss.demo
+```
+
+The installed demo needs no credentials or network. It verifies one in-memory
+write, then checks that the rejected request never called the tool. The audit
+file is temporary. This demonstrates a host policy for a single registered tool.
+
+For development and the checkout-only examples, use a separate environment:
 
 ```bash
 git clone https://github.com/Saldwais/AgentBoss.git
