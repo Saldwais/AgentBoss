@@ -19,8 +19,8 @@ jobs:
       - run: python -m build --no-isolation
       - shell: bash
         run: python -m twine check --strict dist/*
-      - run: python -m unittest discover -v
-      - shell: python
+      - name: Install both distributions and run demo outside checkout
+        shell: python
         run: |
           import pathlib, subprocess, tempfile, sys
           files = list(pathlib.Path("dist").resolve().iterdir())
@@ -32,3 +32,5 @@ jobs:
                   python = pathlib.Path(tmp, "env", "Scripts/python.exe" if sys.platform == "win32" else "bin/python")
                   for args in (["pip", "install", "--no-cache-dir", package], ["pip", "check"], ["agentboss.demo"]):
                       subprocess.check_call([python, "-I", "-m", *args], cwd=tmp)
+      - name: Run full suite after independent packaging checks
+        run: python -m unittest discover -v
