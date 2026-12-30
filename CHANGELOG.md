@@ -1,5 +1,9 @@
 # Release notes
 
+## Unreleased — chronological audit search
+
+- `search_audit()` and the dashboard compare time filters chronologically across time zones. Invalid or reversed ranges return HTTP 400. The dashboard includes Since and Until fields. Timestamps without a zone are treated as UTC.
+
 ## Unreleased — Anthropic adapter and MCP server
 
 **Compatibility**
