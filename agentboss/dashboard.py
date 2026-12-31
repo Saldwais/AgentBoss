@@ -19,6 +19,7 @@ import json
 import secrets
 import threading
 import time
+from datetime import datetime, timezone
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -29,14 +30,36 @@ from .core import Blocked
 FIELDS = ("time", "tool", "status", "reason", "severity", "approver", "level")
 
 
+class AuditFilterError(ValueError):
+    '''The requested audit search filters are invalid.'''
+
+
+def _audit_time(value):
+    if not isinstance(value, str) or not value:
+        raise ValueError("expected an ISO date or timestamp")
+    text = value[:-1] + "+00:00" if value.endswith(("Z", "z")) else value
+    parsed = datetime.fromisoformat(text)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
 def search_audit(audit, *, tool=None, status=None, approver=None, text=None, since=None, until=None):
     """Return verified audit rows matching every given filter.
 
     text is a case-insensitive substring of tool, status, reason, approver or severity.
-    since and until are ISO timestamps compared as strings against the row time.
+    since and until are inclusive ISO dates or timestamps, compared chronologically.
+    Timestamps without a timezone are interpreted as UTC.
     Raises ValueError if the log fails verification.
     """
     rows = audit.read_verified()
+    try:
+        lower = _audit_time(since) if since else None
+        upper = _audit_time(until) if until else None
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise AuditFilterError("since and until must be ISO 8601 dates or timestamps") from exc
+    if lower is not None and upper is not None and lower > upper:
+        raise AuditFilterError("since must not be later than until")
     out = []
     for row in rows:
         if tool and row.get("tool") != tool:
@@ -45,10 +68,15 @@ def search_audit(audit, *, tool=None, status=None, approver=None, text=None, sin
             continue
         if approver and row.get("approver") != approver:
             continue
-        if since and str(row.get("time", "")) < since:
-            continue
-        if until and str(row.get("time", "")) > until:
-            continue
+        if lower is not None or upper is not None:
+            try:
+                recorded = _audit_time(row.get("time"))
+            except (ValueError, TypeError, OverflowError):
+                continue
+            if lower is not None and recorded < lower:
+                continue
+            if upper is not None and recorded > upper:
+                continue
         if text:
             hay = " ".join(str(row.get(k, "")) for k in ("tool", "status", "reason", "approver", "severity")).casefold()
             if text.casefold() not in hay:
@@ -367,6 +395,8 @@ class _Handler(BaseHTTPRequestHandler):
         filters = {k: query.get(k) or None for k in ("tool", "status", "approver", "text", "since", "until")}
         try:
             rows = search_audit(self.console.audit, **filters)
+        except AuditFilterError as exc:
+            return self._send(400, str(exc), "text/plain")
         except (ValueError, KeyError, TypeError):
             return self._send(500, "Audit integrity failure: the log did not verify.", "text/plain")
         if download:
@@ -380,6 +410,9 @@ class _Handler(BaseHTTPRequestHandler):
         for name in ("tool", "status", "approver", "text"):
             body += ("<label>" + name + " <input name='" + name + "' value='" + html.escape(filters[name] or "")
                      + "'></label> ")
+        for name, label in (("since", "Since"), ("until", "Until")):
+            body += ("<label>" + label + " <input name='" + name + "' value='" + html.escape(filters[name] or "")
+                     + "' placeholder='2026-01-02T12:00:00Z'></label> ")
         body += "<button>Search</button></form><p>" + str(len(rows)) + " verified rows. <a href='/export.json?" + html.escape(keep) + "'>Export JSON</a> | <a href='/export.csv?" + html.escape(keep) + "'>Export CSV</a></p>"
         body += "<table><tr><th>Time</th><th>Tool</th><th>Status</th><th>Reason</th><th>Severity</th><th>Approver</th></tr>"
         for row in rows[-500:]:

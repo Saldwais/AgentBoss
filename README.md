@@ -303,3 +303,11 @@ Test evidence recorded by Grok Bot is in [EVIDENCE.md](EVIDENCE.md).
 ## License
 
 [MIT License](LICENSE) — Copyright (c) 2026 Saleh Aldwais.
+
+## Audit search by time
+
+The dashboard audit page includes **Since** and **Until** fields. Both bounds are inclusive and accept ISO 8601 dates or timestamps, for example `2026-01-02T01:00:00Z` or `2026-01-01T19:00:00-06:00`. A date alone means midnight at the beginning of that date. Values without a time zone are treated as UTC, including legacy audit timestamps. The same filters apply to JSON and CSV exports. Invalid or reversed ranges return HTTP 400; the audit log is still verified before searching.
+
+## Latest verification
+
+On December 30, 2026, `python3 -m unittest discover -s tests -v`: **202/202 tests passed**. See [verification results](validation/2026-12-30-development.md). Offline tests only. Live model-provider tests were skipped. This is not a security certification.
