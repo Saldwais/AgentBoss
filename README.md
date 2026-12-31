@@ -18,6 +18,14 @@ AgentBoss is an experimental Python supervision gateway for tool-using AI agents
 >
 > Project-run comparison of deterministic enforcement and model text classification; not an independent benchmark, live API integration, or general superiority claim.
 
+> **FOLLOW-UP: real Grok Fast structured-proposal replay (Dec. 30, 2026)**
+>
+> **Grok proposal fidelity: 22/24 (91.7%) · Existing gateway policy compliance: 24/24 on supplied inputs · Original-intent outcomes: 22/24.** Two numeric-to-string changes yielded policy-valid but unexpected inert callbacks. A separately tested prototype strict typed-intent guard prevented both (24/24 on this fixture; not a released feature). The separate correctly typed gate fixture and nine additional gate checks passed 33/33.
+>
+> **[Read all 24 cases, actual Grok JSON, execution counts, limitations and reproduction recipe →](docs/validation/grok-fast-structured-replay-2026-12-30.md)**
+>
+> Actual web-chat proposals manually replayed through the real public gateway. No external effects; not an end-to-end live API test or production safety guarantee.
+
 ## AgentBoss Basic vs AgentBoss Pro+
 
 | | AgentBoss Basic | AgentBoss Pro+ |
