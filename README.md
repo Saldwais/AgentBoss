@@ -10,6 +10,14 @@
 
 AgentBoss is an experimental Python supervision gateway for tool-using AI agents. It checks proposed actions before invoking registered tools, supports trusted-host approval, verifies outputs with application-defined callbacks, and produces 0–10 audit reports.
 
+> **NEW: Grok Fast policy decision evaluation (Dec. 30, 2026)**
+>
+> **AgentBoss gateway: 12/12 (100%) · Grok Fast web chat: 10/12 (83.3%)** on the same 12 synthetic policy decisions. Grok allowed one wrong-type argument and incorrectly blocked one action that should have requested host approval. AgentBoss executed only three allowed target callbacks, all inert; no external actions occurred.
+>
+> **[Read the complete results, original prompt, raw decisions and reproduction recipe →](docs/validation/grok-fast-policy-evaluation-2026-12-30.md)**
+>
+> Project-run comparison of deterministic enforcement and model text classification; not an independent benchmark, live API integration, or general superiority claim.
+
 ## AgentBoss Basic vs AgentBoss Pro+
 
 | | AgentBoss Basic | AgentBoss Pro+ |
