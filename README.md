@@ -42,7 +42,22 @@ AgentBoss is an experimental Python supervision gateway for tool-using AI agents
 
 ## Quick start
 
-Requires Python 3.10 or newer.
+Requires Python 3.10 or newer. To try a locally built preview from the
+source root in a fresh virtual environment, run:
+
+```bash
+python -m pip install build
+python -m build
+python -m pip install dist/agentboss-0.4.0a1-py3-none-any.whl
+cd ..
+python -m agentboss.demo
+```
+
+The installed demo needs no credentials or network. It verifies one in-memory
+write, then checks that the rejected request never called the tool. The audit
+file is temporary. This demonstrates a host policy for a single registered tool.
+
+For development and the checkout-only examples, use a separate environment:
 
 ```bash
 git clone https://github.com/Saldwais/AgentBoss.git
@@ -171,7 +186,7 @@ policies = [
 
 `Audit(path, key, checkpoint=...)` accepts a path, `FileCheckpointStore(directory=other_directory, name="audit.jsonl.checkpoint")`, or any object with `read()` (returning the text or `None`) and `write(text)`, so the checkpoint can be kept on separate storage or a remote service.
 
-Writers that use `Audit` objects on the same log, in threads or processes, take an advisory lock on `<path>.lock`, re-verify the log under the lock, and chain onto the latest row. Readers take the same lock. This needs `fcntl`, which Unix systems have; elsewhere use one writer. Writers that do not use this lock, such as earlier versions, are not coordinated.
+Writers that use `Audit` objects on the same log, in threads or processes, take an advisory lock on `<path>.lock`, re-verify the log under the lock, and chain onto the latest row. Readers take the same lock. Unix uses `fcntl.flock`. Windows uses an exclusive one-byte `msvcrt` lock for both readers and writers. Lock acquisition errors stop the operation. Writers that do not use this lock, such as earlier versions, are not coordinated.
 
 If a crash happens after a row is written but before its checkpoint is updated, the checkpoint is behind the log. Verification accepts this only when the extra rows chain correctly from the checkpoint, and `Audit.repair()` rewrites the checkpoint.
 

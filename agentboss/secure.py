@@ -4,6 +4,10 @@ try:
     import fcntl
 except ImportError:  # pragma: no cover - non-Unix
     fcntl = None
+if os.name == "nt":
+    import msvcrt
+else:
+    msvcrt = None
 from datetime import datetime, timezone
 from pathlib import Path
 from dataclasses import dataclass
@@ -147,7 +151,8 @@ class Audit:
     checkpoint is not detected. Keep an external copy of the latest checkpoint,
     on storage the log writer cannot change, for those cases. Writers that do not
     take the lock file (earlier versions, or code writing the file directly) are
-    not coordinated. Locking needs `fcntl` (Unix); without it, use one writer.
+    not coordinated. Use a filesystem supporting flock (Unix) or byte-range
+    locks (Windows). Windows serializes readers as well as writers.
     """
     def __init__(self, path, key, *, checkpoint=None, locking=True):
         if not key: raise ValueError("External audit key required")
@@ -159,7 +164,9 @@ class Audit:
         self.checkpoint = getattr(self.store,"path",None)
         self._count, self._sealed = 0, False
         self._header_mac = None
-        self.locking = bool(locking) and fcntl is not None
+        self.locking = bool(locking)
+        if self.locking and fcntl is None and msvcrt is None:
+            raise RuntimeError("Audit locking unavailable on this platform")
         self._lock = threading.RLock()
         self._lock_depth = 0
         self._lock_fd = None
@@ -178,7 +185,16 @@ class Audit:
             if self.locking and self._lock_depth == 0:
                 self.path.parent.mkdir(parents=True,exist_ok=True)
                 fd = os.open(self.path.with_name(self.path.name + ".lock"),os.O_RDWR|os.O_CREAT,0o600)
-                fcntl.flock(fd, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+                try:
+                    if fcntl is not None:
+                        fcntl.flock(fd, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+                    else:
+                        # A fresh descriptor starts at zero. Lock byte zero even
+                        # on an empty sidecar. LK_LOCK retries then raises on timeout.
+                        msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+                except BaseException:
+                    os.close(fd)
+                    raise
                 self._lock_fd = fd
             self._lock_depth += 1
             try:
@@ -187,8 +203,13 @@ class Audit:
                 self._lock_depth -= 1
                 if self.locking and self._lock_depth == 0 and self._lock_fd is not None:
                     fd, self._lock_fd = self._lock_fd, None
-                    fcntl.flock(fd, fcntl.LOCK_UN)
-                    os.close(fd)
+                    try:
+                        if fcntl is not None:
+                            fcntl.flock(fd, fcntl.LOCK_UN)
+                        else:
+                            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                    finally:
+                        os.close(fd)
 
     def _mac(self, row):
         return hmac.new(self.key, _canonical(row), hashlib.sha256).hexdigest()
